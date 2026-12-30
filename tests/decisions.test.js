@@ -325,3 +325,28 @@ test("restoring an active prompt preserves the remaining time", async () => {
   assert.deepEqual(bg.updated, []);
   assert.deepEqual(bg.data.pendingActions.decisions, []);
 });
+
+test("Allow once authorizes a single extension-created tab across simultaneous frames", async () => {
+  const bg = createBackground({ confirmPopupTabs: true }, { allowNextTabOrigins: { [ORIGIN]: true } });
+  const message = { type: "ANTITABS_OPEN_ONCE", origin: ORIGIN, url: POPUP };
+  const results = await Promise.all([1, 2].map(frameId =>
+    bg.message(message, { frameId, tab: { ...bg.tabs.get(10), windowId: 7 } })));
+  assert.equal(results.filter(result => result.opened).length, 1);
+  assert.deepEqual(bg.created, [{ url: POPUP, windowId: 7 }]);
+  assert.deepEqual(bg.data.allowNextTabOrigins, {});
+  assert.equal(bg.data.sessionStats.counts.allowedTabs, 1);
+  assert.equal(bg.prompt(), undefined);
+});
+
+test("the worker rejects unsafe destinations, stale origins and unprotected senders", async () => {
+  const bg = createBackground(undefined, { allowNextTabOrigins: { [ORIGIN]: true } });
+  const message = { type: "ANTITABS_OPEN_ONCE", origin: ORIGIN, url: POPUP };
+  for (const url of ["file:///tmp/foo", "javascript:void(0)", "about:blank", "invalid"]) {
+    assert.equal((await bg.message({ ...message, url })).opened, false);
+  }
+  assert.equal((await bg.message({ ...message, origin: "https://other.example" })).opened, false);
+  delete bg.data.enabledOrigins[ORIGIN];
+  assert.equal((await bg.message(message)).opened, false);
+  assert.deepEqual(bg.created, []);
+  assert.equal(bg.data.allowNextTabOrigins[ORIGIN], true);
+});

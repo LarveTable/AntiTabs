@@ -68,9 +68,12 @@ test("Edge and Safari bundle the same runtime with browser-specific manifests", 
   assert.deepEqual(edge.background, manifest.background);
   assert.deepEqual(edge.action, manifest.action);
   assert.ok(edge.permissions.includes("alarms") && manifest.permissions.includes("alarms"));
+  for (const browser of [edge, manifest]) {
+    assert.ok(browser.permissions.includes("declarativeNetRequestWithHostAccess"));
+  }
   assert.ok(!edge.permissions.includes("scripting"));
   assert.ok(project.includes("path = manifest.json;"));
-  for (const resource of ["background.js", "shared.js", "content.js", "pageGuard.js", "popup.html", "popup.css", "popup.js", "icons"]) {
+  for (const resource of ["background.js", "shared.js", "popupRules.js", "content.js", "pageGuard.js", "popup.html", "popup.css", "popup.js", "icons"]) {
     assert.ok(project.includes(`path = "../../${resource}"`));
     assert.ok(project.includes(`/* ${resource} in Resources */,`));
   }

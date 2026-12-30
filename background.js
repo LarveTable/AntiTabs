@@ -1,4 +1,4 @@
-importScripts("shared.js");
+importScripts("shared.js", "popupRules.js");
 
 const PENDING_STATE_KEY = "pendingActions";
 const MAX_RECENT_EVENTS = 8;
@@ -617,6 +617,22 @@ async function showNextDecision(openerTabId) {
   return true;
 }
 
+// A sandboxed page never gets permission to spawn its own windows. The
+// worker claims a single allowance across frames and opens a validated URL.
+async function openAllowedUrl(message, sender) {
+  const origin = getOrigin(sender.tab?.url);
+  const url = parseWebUrl(message.url);
+  if (!origin || origin !== message.origin || !url || sender.tab.id == null ||
+      !(await isOriginEnabled(origin)) || !(await consumeAllowNextOrigin(origin))) {
+    return false;
+  }
+  const options = { url: url.href };
+  if (sender.tab.windowId != null) options.windowId = sender.tab.windowId;
+  await chrome.tabs.create(options);
+  await recordProtectionEvent("allowedNextTab", { origin }, { pulse: false });
+  return true;
+}
+
 async function handleNewTabLink(url, sender) {
   const tabId = sender.tab && sender.tab.id;
   const origin = sender.tab && getOrigin(sender.tab.url);
@@ -862,16 +878,19 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && changes[STORAGE_KEY]) {
+    syncPopupRules();
     updateAllActionIcons();
   }
 });
 
 chrome.runtime.onInstalled.addListener(() => {
+  syncPopupRules();
   ensureContentScripts().catch((error) => console.error("AntiTabs Safari setup failed", error));
   updateAllActionIcons();
 });
 
 chrome.runtime.onStartup.addListener(() => {
+  syncPopupRules();
   ensureContentScripts().catch((error) => console.error("AntiTabs Safari setup failed", error));
   updateAllActionIcons();
 });
@@ -881,12 +900,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
+  if (message.type === "ANTITABS_SYNC_RULES") {
+    syncPopupRules().then(ready => sendResponse({ ready }));
+    return true;
+  }
+
   if (message.type === "ANTITABS_RECORD_EVENT") {
     const origin = getOrigin(sender.tab?.url);
     if (origin && ["scriptPopupBlocked", "clickLayerShielded", "iframeOverlayShielded"].includes(message.eventType)) {
       recordProtectionEvent(message.eventType, { origin });
     }
     return false;
+  }
+
+  if (message.type === "ANTITABS_OPEN_ONCE") {
+    openAllowedUrl(message, sender)
+      .then(opened => sendResponse({ opened }))
+      .catch(() => sendResponse({ opened: false }));
+    return true;
   }
 
   if (message.type === "ANTITABS_HANDLE_LINK") {

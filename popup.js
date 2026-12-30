@@ -2,6 +2,9 @@ const toggle = document.querySelector("#toggle");
 const siteLabel = document.querySelector("#site");
 const stateLabel = document.querySelector("#stateLabel");
 const message = document.querySelector("#message");
+const reloadNotice = document.querySelector("#reloadNotice");
+const reloadText = document.querySelector("#reloadText");
+const reloadButton = document.querySelector("#reloadButton");
 const allowNextPanel = document.querySelector("#allowNextPanel");
 const allowNextTitle = document.querySelector("#allowNextTitle");
 const allowNextDescription = document.querySelector("#allowNextDescription");
@@ -60,8 +63,8 @@ function updateAllowNextState(isEnabled) {
   allowNextPanel.classList.toggle("is-active", isEnabled);
   allowNextTitle.textContent = isEnabled ? "One tab is allowed" : "Allow next tab";
   allowNextDescription.textContent = isEnabled
-    ? "The next tab can open, then blocking resumes."
-    : "Let one new tab open, then return to blocking.";
+    ? "The next web link or popup can open once."
+    : "Allow one web link or popup to open a tab.";
   allowNextButton.textContent = isEnabled ? "Cancel" : "Allow once";
   allowNextButton.disabled = !currentOrigin || !currentProtectionEnabled;
 }
@@ -150,6 +153,7 @@ async function notifyActiveTab(isEnabled) {
   try {
     await chrome.tabs.sendMessage(currentTabId, {
       type: "ANTITABS_STATE",
+      origin: currentOrigin,
       enabled: isEnabled
     });
   } catch {
@@ -184,29 +188,65 @@ async function initialize() {
   const enabledOrigins = await readEnabledOrigins();
   updateState(Boolean(enabledOrigins[currentOrigin]));
   updateAllowNextState(await readAllowNextState(currentOrigin));
+  await syncRules(false);
   toggle.disabled = false;
 }
 
-toggle.addEventListener("change", async () => {
-  if (!currentOrigin) {
+async function syncRules(showReload) {
+  const response = await chrome.runtime.sendMessage({ type: "ANTITABS_SYNC_RULES" }).catch(() => null);
+  if (!response?.ready) {
+    reloadNotice.hidden = true;
+    if (!currentProtectionEnabled && !showReload) return;
+    setMessage(currentProtectionEnabled
+      ? "Browser rules unavailable. Page protection is still active, but some tabs may flash."
+      : "Could not verify removal of browser rules. Reopen AntiTabs to retry.");
     return;
   }
+  setMessage("");
+  reloadText.textContent = currentProtectionEnabled
+    ? "Reload to block popups before the page starts."
+    : "Reload to let this site open tabs again.";
+  reloadNotice.hidden = !showReload;
+}
 
+toggle.addEventListener("change", async () => {
+  if (!currentOrigin) return;
   const isEnabled = toggle.checked;
-  updateState(isEnabled);
-  await setOriginEnabled(currentOrigin, isEnabled);
-
-  if (!isEnabled) {
-    await chrome.runtime.sendMessage({
-      type: "ANTITABS_SET_ALLOW_NEXT",
-      origin: currentOrigin,
-      allowNextTab: false
-    });
+  toggle.disabled = true;
+  reloadNotice.hidden = true;
+  try {
+    await setOriginEnabled(currentOrigin, isEnabled);
+    updateState(isEnabled);
+    if (!isEnabled) {
+      await chrome.runtime.sendMessage({
+        type: "ANTITABS_SET_ALLOW_NEXT", origin: currentOrigin, allowNextTab: false
+      });
+      updateAllowNextState(false);
+    }
+    await Promise.all([notifyActiveTab(isEnabled), syncRules(true), refreshStats()]);
+  } catch {
+    updateState(currentProtectionEnabled);
+    setMessage("Could not finish changing protection. Reopen AntiTabs to retry.");
+  } finally {
+    toggle.disabled = false;
   }
+});
 
-  await notifyActiveTab(isEnabled);
-  updateAllowNextState(isEnabled ? currentAllowNextEnabled : false);
-  await refreshStats();
+reloadButton.addEventListener("click", async () => {
+  reloadButton.disabled = true;
+  try {
+    const tab = await chrome.tabs.get(currentTabId);
+    if (getOrigin(tab.url) !== currentOrigin) {
+      setMessage("The website changed. Reopen AntiTabs.");
+      return;
+    }
+    await chrome.tabs.reload(currentTabId);
+    reloadNotice.hidden = true;
+  } catch {
+    setMessage("Reload this website manually to apply the change.");
+  } finally {
+    reloadButton.disabled = false;
+  }
 });
 
 allowNextButton.addEventListener("click", async () => {

@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "AntiTabs",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "Toggle protection against unwanted new tabs on the active website.",
-  "permissions": ["storage", "tabs", "alarms"],
+  "permissions": ["storage", "tabs", "alarms", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["<all_urls>"],
   "icons": {
     "16": "icons/unactive-16.png",

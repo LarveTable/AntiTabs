@@ -10,6 +10,8 @@ const VIEWPORT_SCAN_DELAY_MS = 250;
 
 let antiTabsEnabled = false;
 let allowNextTab = false;
+let stateRevision = 0;
+let allowanceRevision = 0;
 let overlayObserver = null;
 let overlayScanTimer = null;
 let viewportScanTimer = null;
@@ -35,7 +37,7 @@ function isTopFrame() {
 
 const guardChannel = document.createElement("span");
 guardChannel.addEventListener("blocked", () => recordProtectionEvent("scriptPopupBlocked"));
-guardChannel.addEventListener("used", () => setAllowNextState(false));
+guardChannel.addEventListener("used", event => openAllowedUrl(event.detail));
 
 function sendStateToPage() {
   const state = !antiTabsEnabled ? "off" : allowNextTab ? "allow" : "on";
@@ -73,64 +75,79 @@ function recordProtectionEvent(eventType) {
 }
 
 async function refreshEnabledState() {
+  const revision = ++stateRevision;
+  const allowanceAtStart = allowanceRevision;
   const origin = getProtectedOrigin();
+  const result = origin && await chrome.storage.local.get(STORAGE_KEY);
+  if (revision !== stateRevision) return;
 
-  if (!origin) {
-    antiTabsEnabled = false;
-    allowNextTab = false;
-    sendStateToPage();
-    updateOverlayShield();
-    return;
-  }
-
-  const result = await chrome.storage.local.get(STORAGE_KEY);
-  antiTabsEnabled = Boolean((result[STORAGE_KEY] || {})[origin]);
-
-  try {
-    const response = await chrome.runtime.sendMessage({
-      type: "ANTITABS_GET_ALLOW_NEXT",
-      origin
-    });
-    allowNextTab = Boolean(response && response.allowNextTab);
-  } catch {
-    allowNextTab = false;
-  }
-
+  // Block as soon as the local setting arrives. A cold worker should never
+  // leave a protected document open while we look up its one-shot allowance.
+  antiTabsEnabled = Boolean(result?.[STORAGE_KEY]?.[origin]);
+  if (!antiTabsEnabled || allowanceAtStart === allowanceRevision) allowNextTab = false;
   sendStateToPage();
   updateOverlayShield();
-}
+  if (!antiTabsEnabled || allowanceAtStart !== allowanceRevision) return;
 
-function findAnchor(event) {
-  const target = event.target;
-
-  if (!target || typeof target.closest !== "function") {
-    return null;
+  const response = await chrome.runtime.sendMessage({
+    type: "ANTITABS_GET_ALLOW_NEXT", origin
+  }).catch(() => null);
+  if (revision === stateRevision && allowanceAtStart === allowanceRevision && response?.allowNextTab) {
+    setAllowNextState(true);
   }
-
-  return target.closest("a[href]");
 }
 
-function requestsNewTab(anchor, event) {
-  if (event.button > 1) return false;
-  if (event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1) return true;
-  const target = (anchor.target || "").toLowerCase();
-  return !["", "_self", "_parent", "_top", "_unfencedtop"].includes(target);
+function openAllowedUrl(url) {
+  if (!antiTabsEnabled || !allowNextTab || !parseWebUrl(url)) return;
+  setAllowNextState(false);
+  chrome.runtime.sendMessage({
+    type: "ANTITABS_OPEN_ONCE", origin: getProtectedOrigin(), url
+  }).catch(() => {});
 }
 
-function keepLinkInCurrentTab(event) {
-  if (!antiTabsEnabled) {
+function targetsNewContext(element, submitter) {
+  const target = submitter?.getAttribute("formtarget") ??
+    element.getAttribute("target") ??
+    document.querySelector("base[target]")?.getAttribute("target") ?? "";
+  return !["", "_self", "_parent", "_top", "_unfencedtop"].includes(target.toLowerCase());
+}
+
+function stopPopup(event) {
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  recordProtectionEvent("scriptPopupBlocked");
+}
+
+function handleLink(event, late = false) {
+  if (!antiTabsEnabled || event.defaultPrevented || event.button > 1) return;
+  const anchor = event.composedPath().find(node => node.matches?.("a[href], area[href]"));
+  if (!anchor || anchor.hasAttribute("download")) return;
+  const modified = event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1;
+  if (!modified && !targetsNewContext(anchor)) return;
+
+  // SVG exposes an animated href. Resolve it against the element's own base.
+  const href = typeof anchor.href === "string" ? anchor.href : anchor.href?.baseVal;
+  let url;
+  try {
+    url = new URL(href, anchor.baseURI);
+  } catch {
+    stopPopup(event);
     return;
   }
-
-  const anchor = findAnchor(event);
-
-  if (!anchor || !parseWebUrl(anchor.href) || !requestsNewTab(anchor, event)) {
+  if (!parseWebUrl(url.href)) {
+    if (!["mailto:", "tel:"].includes(url.protocol)) stopPopup(event);
     return;
   }
-
   if (allowNextTab) {
-    allowNextTab = false;
-    sendStateToPage();
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    openAllowedUrl(url.href);
+    return;
+  }
+  // Neither scripted clicks nor last-moment target changes are user choices.
+  // Never send them through the "open here" setting.
+  if (!event.isTrusted || late) {
+    stopPopup(event);
     return;
   }
 
@@ -138,8 +155,18 @@ function keepLinkInCurrentTab(event) {
   event.stopImmediatePropagation();
   chrome.runtime.sendMessage({
     type: "ANTITABS_HANDLE_LINK",
-    url: anchor.href
+    url: url.href
   }).catch(() => {});
+}
+
+function handleSubmit(event) {
+  if (!antiTabsEnabled || event.defaultPrevented) return;
+  const form = event.target;
+  const method = event.submitter?.getAttribute("formmethod") ?? form.getAttribute("method");
+  if (method?.toLowerCase() !== "dialog" && targetsNewContext(form, event.submitter)) {
+    // Don't replay a form as a GET or copy its data into the extension.
+    stopPopup(event);
+  }
 }
 
 function finishDecision(choice) {
@@ -660,19 +687,28 @@ function updateOverlayShield() {
 }
 
 function setAllowNextState(isEnabled) {
+  ++allowanceRevision;
   allowNextTab = Boolean(isEnabled);
   sendStateToPage();
 }
 
 refreshEnabledState();
 
-document.addEventListener("click", keepLinkInCurrentTab, true);
-document.addEventListener("auxclick", keepLinkInCurrentTab, true);
+for (const type of ["click", "auxclick"]) {
+  window.addEventListener(type, handleLink, true);
+  window.addEventListener(type, event => handleLink(event, true));
+}
+window.addEventListener("submit", handleSubmit, true);
+window.addEventListener("submit", handleSubmit);
+window.addEventListener("pageshow", event => {
+  if (event.persisted) refreshEnabledState();
+});
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName === "local" && changes[STORAGE_KEY]) {
-    refreshEnabledState();
-  }
+  const change = changes[STORAGE_KEY];
+  if (areaName !== "local" || !change) return;
+  const origin = getProtectedOrigin();
+  if (change.oldValue?.[origin] !== change.newValue?.[origin]) refreshEnabledState();
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -681,7 +717,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "ANTITABS_STATE") {
+    if (message.origin !== getProtectedOrigin()) return;
+    ++stateRevision;
     antiTabsEnabled = Boolean(message.enabled);
+    if (!antiTabsEnabled) allowNextTab = false;
     sendStateToPage();
     updateOverlayShield();
     return;

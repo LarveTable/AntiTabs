@@ -269,3 +269,25 @@ test("background allowance messages update the page guard state", async () => {
   content.runtimeMessage({ type: "ANTITABS_ALLOW_NEXT_STATE", origin: ORIGIN, allowNextTab: false });
   assert.equal(content.pageMessages.at(-1), "on");
 });
+
+test("an allowance arriving during initialization cannot cancel protection setup", async () => {
+  const content = createContent();
+  content.runtimeMessage({ type: "ANTITABS_ALLOW_NEXT_STATE", origin: ORIGIN, allowNextTab: true });
+  await ready(content);
+  assert.equal(content.pageMessages.at(-1), "allow");
+  content.runtimeMessage({ type: "ANTITABS_ALLOW_NEXT_STATE", origin: ORIGIN, allowNextTab: false });
+  assert.equal(content.pageMessages.at(-1), "on");
+});
+
+test("a stale allowance lookup cannot undo a cancellation", async () => {
+  const content = createContent();
+  await ready(content);
+  content.call("chrome.runtime.sendMessage = () => new Promise(resolve => globalThis.completeLookup = resolve)");
+  content.call("refreshEnabledState()");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(content.pageMessages.at(-1), "on");
+  content.runtimeMessage({ type: "ANTITABS_ALLOW_NEXT_STATE", origin: ORIGIN, allowNextTab: false });
+  content.call("completeLookup({allowNextTab: true})");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(content.pageMessages.at(-1), "on");
+});

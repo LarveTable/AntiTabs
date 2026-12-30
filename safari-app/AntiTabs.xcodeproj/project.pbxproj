@@ -26,6 +26,7 @@
 		D9A15115307D9A580004A644 /* content.js in Resources */ = {isa = PBXBuildFile; fileRef = D9A15109307D9A580004A644 /* content.js */; };
 		D9A15116307D9A580004A644 /* pageGuard.js in Resources */ = {isa = PBXBuildFile; fileRef = D9A1510A307D9A580004A644 /* pageGuard.js */; };
 		D9A15117307D9A580004A644 /* shared.js in Resources */ = {isa = PBXBuildFile; fileRef = D9A15118307D9A580004A644 /* shared.js */; };
+		D9A15119307D9A580004A644 /* popupRules.js in Resources */ = {isa = PBXBuildFile; fileRef = D9A1511A307D9A580004A644 /* popupRules.js */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -73,6 +74,7 @@
 		D9A15109307D9A580004A644 /* content.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = content.js; path = "../../content.js"; sourceTree = "<group>"; };
 		D9A1510A307D9A580004A644 /* pageGuard.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = pageGuard.js; path = "../../pageGuard.js"; sourceTree = "<group>"; };
 		D9A15118307D9A580004A644 /* shared.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = shared.js; path = "../../shared.js"; sourceTree = "<group>"; };
+		D9A1511A307D9A580004A644 /* popupRules.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = popupRules.js; path = "../../popupRules.js"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -153,6 +155,7 @@
 				D9A15109307D9A580004A644 /* content.js */,
 				D9A1510A307D9A580004A644 /* pageGuard.js */,
 				D9A15118307D9A580004A644 /* shared.js */,
+				D9A1511A307D9A580004A644 /* popupRules.js */,
 			);
 			name = Resources;
 			path = "AntiTabs Extension";
@@ -252,6 +255,7 @@
 				D9A15115307D9A580004A644 /* content.js in Resources */,
 				D9A15116307D9A580004A644 /* pageGuard.js in Resources */,
 				D9A15117307D9A580004A644 /* shared.js in Resources */,
+				D9A15119307D9A580004A644 /* popupRules.js in Resources */,
 				D9A15112307D9A580004A644 /* icons in Resources */,
 				D9A1510F307D9A580004A644 /* popup.html in Resources */,
 				D9A15113307D9A580004A644 /* manifest.json in Resources */,
@@ -441,7 +445,7 @@
 					"@executable_path/../../../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.3;
-				MARKETING_VERSION = 0.1.15;
+				MARKETING_VERSION = 0.1.16;
 				OTHER_LDFLAGS = (
 					"-framework",
 					SafariServices,
@@ -475,7 +479,7 @@
 					"@executable_path/../../../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.3;
-				MARKETING_VERSION = 0.1.15;
+				MARKETING_VERSION = 0.1.16;
 				OTHER_LDFLAGS = (
 					"-framework",
 					SafariServices,
@@ -514,7 +518,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.15;
+				MARKETING_VERSION = 0.1.16;
 				OTHER_LDFLAGS = (
 					"-framework",
 					SafariServices,
@@ -556,7 +560,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.15;
+				MARKETING_VERSION = 0.1.16;
 				OTHER_LDFLAGS = (
 					"-framework",
 					SafariServices,

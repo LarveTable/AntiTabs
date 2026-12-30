@@ -7,7 +7,11 @@ function loadScript(context, code) {
     fs.readFileSync(path.join(__dirname, "../shared.js"), "utf8"), context
   );
   if (code.startsWith("importScripts")) {
-    context.importScripts = loadShared;
+    context.importScripts = (...files) => {
+      for (const file of files) {
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), context);
+      }
+    };
   } else {
     loadShared();
   }

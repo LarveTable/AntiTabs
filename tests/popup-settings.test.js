@@ -11,6 +11,7 @@ function createPopup(initialSettings) {
   const data = initialSettings ? { behaviorSettings: initialSettings } : {};
   const changes = [];
   const allowances = [];
+  const reloads = [];
 
   function control(selector) {
     if (!controls.has(selector)) {
@@ -40,6 +41,8 @@ function createPopup(initialSettings) {
     },
     tabs: {
       async query() { return [{ id: 10, url: "https://example.com" }]; },
+      async get() { return { url: "https://example.com" }; },
+      async reload(tabId) { reloads.push(tabId); },
       async sendMessage() {}
     },
     runtime: {
@@ -48,6 +51,7 @@ function createPopup(initialSettings) {
           allowances.push(structuredClone(message));
           return { allowNextTab: message.allowNextTab };
         }
+        if (message.type === "ANTITABS_SYNC_RULES") return { ready: true };
         if (message.type === "ANTITABS_GET_STATS") return { stats: null };
         if (message.type === "ANTITABS_GET_ALLOW_NEXT") return { allowNextTab: false };
         return {};
@@ -62,7 +66,7 @@ function createPopup(initialSettings) {
   require("./helpers").loadScript(context, code);
 
   return {
-    data, changes, allowances,
+    data, changes, allowances, reloads, chrome,
     control,
     call(expression) { return vm.runInContext(expression, context); }
   };
@@ -111,4 +115,38 @@ test("Allow once can be cancelled without turning off protection", async () => {
   assert.deepEqual(popup.allowances.map(({ origin, allowNextTab }) => [origin, allowNextTab]), [
     ["https://example.com", true], ["https://example.com", false]
   ]);
+});
+
+test("the reload action waits for rules and never reloads automatically", async () => {
+  const popup = createPopup();
+  await popup.call("initialize()");
+  const toggle = popup.control("#toggle");
+  toggle.checked = true;
+  await toggle.listeners.get("change")();
+  assert.equal(popup.control("#reloadNotice").hidden, false);
+  assert.deepEqual(popup.reloads, []);
+  await popup.control("#reloadButton").listeners.get("click")();
+  assert.deepEqual(popup.reloads, [10]);
+  assert.equal(popup.control("#reloadNotice").hidden, true);
+});
+
+test("failed browser rule updates warn about partial protection", async () => {
+  const popup = createPopup();
+  await popup.call("initialize()");
+  popup.chrome.runtime.sendMessage = async () => ({ ready: false });
+  const toggle = popup.control("#toggle");
+  toggle.checked = true;
+  await toggle.listeners.get("change")();
+  assert.equal(toggle.checked, true);
+  assert.match(popup.control("#message").textContent, /Browser rules unavailable/);
+  assert.equal(popup.control("#reloadNotice").hidden, true);
+});
+
+test("reload refuses to refresh a different website after navigation", async () => {
+  const popup = createPopup();
+  await popup.call("initialize()");
+  popup.chrome.tabs.get = async () => ({ url: "https://other.example" });
+  await popup.control("#reloadButton").listeners.get("click")();
+  assert.deepEqual(popup.reloads, []);
+  assert.match(popup.control("#message").textContent, /website changed/);
 });

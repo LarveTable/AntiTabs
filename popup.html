@@ -17,11 +17,17 @@
       <label class="switch-row" for="toggle">
         <span>
           <strong id="stateLabel">Protection off</strong>
-          <small>Stops unwanted tabs and handles new-tab links using your settings.</small>
+          <small>Blocks unwanted tabs. Reload the page after changing this switch.</small>
         </span>
         <input id="toggle" type="checkbox" role="switch" disabled>
         <span class="switch" aria-hidden="true"></span>
       </label>
+
+      <div id="reloadNotice" class="reload-notice" hidden role="status">
+        <span id="reloadText"></span>
+        <button id="reloadButton" type="button">Reload</button>
+      </div>
+      <p id="message" class="message" hidden></p>
 
       <section id="allowNextPanel" class="allow-next" aria-live="polite">
         <span>
@@ -44,7 +50,7 @@
         <label class="setting-check" for="confirmPopupTabs">
           <span>
             <strong>Ask about popup tabs</strong>
-            <small>Keep a detected popup in the background while you decide. Unanswered prompts close after 20 seconds.</small>
+            <small>Ask only if a tab gets through. Unanswered prompts close the tab after 20 seconds.</small>
           </span>
           <input id="confirmPopupTabs" type="checkbox" role="switch">
         </label>
@@ -84,7 +90,6 @@
         </div>
       </section>
 
-      <p id="message" class="message" hidden></p>
     </main>
     <script src="shared.js"></script>
     <script src="popup.js"></script>

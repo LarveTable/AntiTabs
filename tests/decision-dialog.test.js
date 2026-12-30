@@ -59,13 +59,13 @@ function elements(root, tag) {
 
 function createContent() {
   const html = new Element("html");
-  const documentListeners = new Map();
+  const listeners = new Map();
   const messages = [];
   let runtimeMessage;
   const windowObject = {
     location: { ancestorOrigins: [] },
     dispatchEvent() { return false; },
-    addEventListener() {},
+    addEventListener(name, callback, capture) { listeners.set(capture ? name : name + ":bubble", callback); },
     removeEventListener() {}
   };
   windowObject.top = windowObject;
@@ -88,7 +88,7 @@ function createContent() {
       documentElement: html,
       body: new Element("body"),
       createElement(tag) { return new Element(tag); },
-      addEventListener(name, listener) { documentListeners.set(name, listener); }
+      querySelector() { return null; }
     },
     window: windowObject,
     location: { protocol: "https:", origin: "https://example.com" },
@@ -100,7 +100,7 @@ function createContent() {
   require("./helpers").loadScript(context, code);
 
   return {
-    html, messages, documentListeners,
+    html, messages, listeners,
     runtimeMessage(message) {
       let response;
       runtimeMessage(message, {}, (value) => { response = structuredClone(value); });
@@ -114,15 +114,15 @@ function createContent() {
 test("new-tab link clicks ask the background without navigating the page", () => {
   const content = createContent();
   content.call("antiTabsEnabled = true");
-  const anchor = { href: "https://destination.example/path", target: "_blank", closest() { return this; } };
+  const anchor = { href: "https://destination.example/path", target: "_blank", matches() { return true; }, getAttribute() { return this.target; }, hasAttribute() { return false; } };
   const event = {
-    target: anchor,
+    target: anchor, isTrusted: true, composedPath() { return [this.target]; },
     button: 0,
     preventDefault() { this.prevented = true; },
     stopImmediatePropagation() { this.stopped = true; }
   };
 
-  content.documentListeners.get("click")(event);
+  content.listeners.get("click")(event);
   assert.equal(event.prevented, true);
   assert.equal(event.stopped, true);
   assert.deepEqual(content.messages.at(-1), {
@@ -193,11 +193,12 @@ test("normal frame navigation passes through while modified clicks still ask", (
   content.call("antiTabsEnabled = true; allowNextTab = true");
   function click(target, extra = {}) {
     const event = {
-      target: { href: "https://example.com", target, closest() { return this; } },
+      target: { href: "https://example.com", target, matches() { return true; }, getAttribute() { return this.target; }, hasAttribute() { return false; } },
+      isTrusted: true, composedPath() { return [this.target]; },
       button: 0, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {},
       ...extra
     };
-    content.documentListeners.get("click")(event);
+    content.listeners.get("click")(event);
     return Boolean(event.prevented);
   }
   for (const target of ["", "_self", "_top", "_PARENT", "_unfencedTop"]) {
@@ -205,9 +206,48 @@ test("normal frame navigation passes through while modified clicks still ask", (
   }
   assert.equal(click("_blank", { button: 2 }), false);
   assert.equal(content.call("allowNextTab"), true);
-  assert.equal(click("_blank"), false);
+  assert.equal(click("_blank"), true);
+  assert.equal(content.messages.at(-1).type, "ANTITABS_OPEN_ONCE");
   assert.equal(content.call("allowNextTab"), false);
   for (const extra of [{ ctrlKey: true }, { shiftKey: true }, { metaKey: true }, { button: 1 }]) {
     assert.equal(click("_top", extra), true);
   }
+});
+
+test("synthetic links and changed targets are blocked without a decision", () => {
+  const content = createContent();
+  content.call("antiTabsEnabled = true");
+  const link = {
+    matches: () => true, hasAttribute: () => false,
+    getAttribute: () => "_blank", href: "https://destination.example"
+  };
+  for (const phase of ["click", "click:bubble"]) {
+    const event = {
+      isTrusted: phase.endsWith("bubble"),
+      composedPath: () => [link], preventDefault() { this.prevented = true; }, stopImmediatePropagation() {}
+    };
+    content.listeners.get(phase)(event);
+    assert.equal(event.prevented, true);
+    assert.equal(content.messages.at(-1).eventType, "scriptPopupBlocked");
+  }
+  assert.equal(content.messages.some(message => message.type === "ANTITABS_HANDLE_LINK"), false);
+});
+
+test("submitter target takes precedence, with no form data forwarded", () => {
+  const content = createContent();
+  content.call("antiTabsEnabled = true");
+  function submit(formTarget, override) {
+    const event = {
+      target: { getAttribute: key => key === "target" ? formTarget : "post" },
+      submitter: { getAttribute: key => key === "formtarget" ? override : null },
+      preventDefault() { this.prevented = true; }, stopImmediatePropagation() {}
+    };
+    content.listeners.get("submit")(event);
+    return Boolean(event.prevented);
+  }
+  assert.equal(submit("_blank", "_self"), false);
+  assert.equal(submit("_self", "_blank"), true);
+  assert.deepEqual(content.messages.at(-1), {
+    type: "ANTITABS_RECORD_EVENT", origin: "https://example.com", eventType: "scriptPopupBlocked"
+  });
 });
